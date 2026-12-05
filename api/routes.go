@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/render"
 	"github.com/greboid/net2/net2"
-	"github.com/rs/zerolog/log"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -564,21 +564,21 @@ func (s *Server) sequenceDoors(w http.ResponseWriter, r *http.Request) {
 		_ = r.Body.Close()
 	}()
 	if err != nil {
-		log.Error().Err(err).Msg("Unable to read body for door sequence")
+		slog.Error("Unable to read body for door sequence", "error", err)
 		render.Status(r, http.StatusInternalServerError)
 		render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
 		return
 	}
-	log.Debug().Str("Web Door Sequence", string(bytes)).Msg("Raw door data")
+	slog.Debug("Raw door data", "Web Door Sequence", string(bytes))
 	var data []SequenceDoorData
 	err = json.Unmarshal(bytes, &data)
 	if err != nil {
-		log.Error().Err(err).Msg("Unable to decode data for door sequence")
+		slog.Error("Unable to decode data for door sequence", "error", err)
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
 		return
 	}
-	log.Debug().Interface("Web Door Sequence", data).Msg("Door data")
+	slog.Debug("Door data", "Web Door Sequence", data)
 	var doors []net2.DoorSequenceItem
 	for index := range data {
 		if data[index].Time == "" {
@@ -586,14 +586,14 @@ func (s *Server) sequenceDoors(w http.ResponseWriter, r *http.Request) {
 		}
 		duration, err := time.ParseDuration(data[index].Time)
 		if err != nil {
-			log.Error().Err(err).Msg("Unable to decode data duration for door sequence")
+			slog.Error("Unable to decode data duration for door sequence", "error", err)
 			render.Status(r, http.StatusBadRequest)
 			render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
 			return
 		}
 		door, err := strconv.ParseUint(data[index].Door, 0, 64)
 		if err != nil {
-			log.Error().Err(err).Msg("Unable to decode data door for door sequence")
+			slog.Error("Unable to decode data door for door sequence", "error", err)
 			render.Status(r, http.StatusBadRequest)
 			render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
 			return
@@ -758,7 +758,7 @@ func (s *Server) activateDepartmentUsers(w http.ResponseWriter, r *http.Request)
 		if inDepartment {
 			err := site.ActivateUser(user.ID)
 			if err != nil {
-				log.Error().Err(err).Int("userID", user.ID).Str("department", departmentName).Msg("Failed to activate user")
+				slog.Error("Failed to activate user", "error", err, "userID", user.ID, "department", departmentName)
 				failedCount++
 			} else {
 				activatedCount++

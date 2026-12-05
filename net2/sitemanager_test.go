@@ -1,19 +1,18 @@
 package net2
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog"
+	"log/slog"
 )
 
-func discardLogger() *zerolog.Logger {
-	logger := zerolog.New(io.Discard)
-	return &logger
+func discardLogger() *slog.Logger {
+	logger := slog.New(slog.DiscardHandler)
+	return logger
 }
 
 // newManagerStub serves just enough of the Net2 API for site startup and a

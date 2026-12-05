@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"github.com/go-co-op/gocron/v2"
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -22,7 +22,7 @@ const (
 
 type Site struct {
 	portalIDField    int
-	logger           *zerolog.Logger
+	logger           *slog.Logger
 	httpClient       *http.Client
 	clientMu         sync.Mutex
 	cron             gocron.Scheduler

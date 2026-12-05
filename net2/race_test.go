@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog"
+	"log/slog"
 )
 
 const (
@@ -103,14 +103,14 @@ func newTestSite(t *testing.T) *Site {
 	})
 	srv := httptest.NewTestServer(t, mux)
 
-	logger := zerolog.New(io.Discard)
+	logger := slog.New(slog.DiscardHandler)
 	site := &Site{
 		BaseURL:    srv.URL,
 		httpClient: srv.Client(),
 		SiteID:     1,
 		Name:       "Test Site",
 		LastPolled: time.Time{},
-		logger:     &logger,
+		logger:     logger,
 		config: &config.SiteConfig{
 			MonitoredDoors: []config.MonitoredDoor{{ID: 1, Name: "Front Door Override", Zone: "ZoneA"}},
 		},

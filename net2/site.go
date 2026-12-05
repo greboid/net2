@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"github.com/go-co-op/gocron/v2"
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -67,7 +67,7 @@ func (s *Site) Stop() {
 	}
 	err := s.cron.Shutdown()
 	if err != nil {
-		log.Error().Err(err).Str("Site", s.Name).Msg("Error shutting down scheduler")
+		slog.Error("Error shutting down scheduler", "error", err, "Site", s.Name)
 	}
 }
 
@@ -288,7 +288,7 @@ func (s *Site) OpenDoor(doorID uint64) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != 200 {
-		log.Error().Int("Status", resp.StatusCode).Msg("Unable to open door")
+		slog.Error("Unable to open door", "Status", resp.StatusCode)
 		return errors.New("unable to open door")
 	}
 	return nil
@@ -318,7 +318,7 @@ func (s *Site) OpenDoorWithRelay(doorID uint64, secondRelay bool) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != 200 {
-		log.Error().Int("Status", resp.StatusCode).Msg("Unable to open door")
+		slog.Error("Unable to open door", "Status", resp.StatusCode)
 		return errors.New("unable to open door")
 	}
 	return nil
@@ -335,7 +335,7 @@ func (s *Site) CloseDoor(doorID uint64) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != 200 {
-		log.Error().Int("Status", resp.StatusCode).Msg("Unable to close door")
+		slog.Error("Unable to close door", "Status", resp.StatusCode)
 		return errors.New("unable to close door")
 	}
 	return nil
@@ -484,7 +484,7 @@ func (s *Site) UpdateUserInfo(userID int, info map[string]any) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != 200 {
-		s.logger.Error().Int("Status", resp.StatusCode).Msg("Unable to update user")
+		s.logger.Error("Unable to update user", "Status", resp.StatusCode)
 		return errors.New("unable to update user info")
 	}
 	return s.UpdateUser(userID)
@@ -507,7 +507,7 @@ func (s *Site) ChangeUserDepartment(userID, departmentID int) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != 204 {
-		s.logger.Error().Int("Status", resp.StatusCode).Msg("Unable to update user department")
+		s.logger.Error("Unable to update user department", "Status", resp.StatusCode)
 		return errors.New("unable to update user department")
 	}
 	return s.UpdateUser(userID)
@@ -528,7 +528,7 @@ func (s *Site) UpdateUserAccessLevels(userID int, accesslevels []int) error {
 	}
 	defer drainBody(resp)
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		s.logger.Error().Int("Status", resp.StatusCode).Msg("Unable to update user access level")
+		s.logger.Error("Unable to update user access level", "Status", resp.StatusCode)
 		return errors.New("unable to update user info")
 	}
 	return s.UpdateUser(userID)
@@ -598,7 +598,7 @@ func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
 	for _, value := range items {
 		err := s.OpenDoor(value.Door)
 		if err != nil {
-			log.Error().Err(err).Interface("Doors", items).Msg("Unable to open door in sequence")
+			slog.Error("Unable to open door in sequence", "error", err, "Doors", items)
 		}
 		time.Sleep(value.Time)
 	}
@@ -621,7 +621,7 @@ func (s *Site) UpdateUserNameAndExpiryAndAccessLevel(userid int, firstname strin
 }
 
 func (s *Site) UpdateAll() {
-	log.Debug().Str("Site", s.Name).Msg("Starting full update")
+	slog.Debug("Starting full update", "Site", s.Name)
 	s.updateLock.Lock()
 	defer s.updateLock.Unlock()
 	var err error
@@ -630,36 +630,36 @@ func (s *Site) UpdateAll() {
 	err = s.UpdateAccessLevels()
 	if err != nil {
 		complete = false
-		log.Error().Err(err).Str("Site", s.Name).Msg("Error updating access levels")
+		slog.Error("Error updating access levels", "error", err, "Site", s.Name)
 	} else {
-		log.Debug().Str("Site", s.Name).Msg("Updated access levels")
+		slog.Debug("Updated access levels", "Site", s.Name)
 	}
 	err = s.UpdateDoors()
 	if err != nil {
 		complete = false
-		log.Error().Err(err).Str("Site", s.Name).Msg("Error updating doors")
+		slog.Error("Error updating doors", "error", err, "Site", s.Name)
 	} else {
-		log.Debug().Str("Site", s.Name).Msg("Updated doors")
+		slog.Debug("Updated doors", "Site", s.Name)
 	}
 	err = s.UpdateDepartments()
 	if err != nil {
 		complete = false
-		log.Error().Err(err).Str("Site", s.Name).Msg("Error updating departments")
+		slog.Error("Error updating departments", "error", err, "Site", s.Name)
 	} else {
-		log.Debug().Str("Site", s.Name).Msg("Updated departments")
+		slog.Debug("Updated departments", "Site", s.Name)
 	}
 	err = s.UpdateUsers()
 	if err != nil {
 		complete = false
-		log.Error().Err(err).Str("Site", s.Name).Msg("Error updating users")
+		slog.Error("Error updating users", "error", err, "Site", s.Name)
 	} else {
-		log.Debug().Str("Site", s.Name).Msg("Updated users")
+		slog.Debug("Updated users", "Site", s.Name)
 	}
 	total := time.Now().Sub(start).Milliseconds()
 	if !complete {
-		log.Info().Str("Site", s.Name).Int64("Total (ms)", total).Msg("Full update Failed")
+		slog.Warn("Full update failed", "Site", s.Name, "Total (ms)", total)
 	} else {
-		log.Debug().Str("Site", s.Name).Int64("Total (ms)", total).Msg("Full update completed")
+		slog.Debug("Full update completed", "Site", s.Name, "Total (ms)", total)
 		s.stateLock.Lock()
 		s.LastPolled = time.Now()
 		s.stateLock.Unlock()
@@ -683,7 +683,7 @@ func (s *Site) getLocalFieldName() (string, error) {
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to get custom fields")
+		s.logger.Error("Unable to get custom fields", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return "", fmt.Errorf("custom field names request failed with status %d", resp.StatusCode)
 	}
 	fields := []*CustomFieldDefinition{}
@@ -723,7 +723,7 @@ func (s *Site) updateUsersWithData(query string) error {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to pull users")
+		s.logger.Error("Unable to pull users", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return errors.New("unable to update user info")
 	}
 	data := []*userSQLQuery{}
@@ -778,7 +778,7 @@ func (s *Site) updateUsersWithData(query string) error {
 func (s *Site) getExactAccessLevel(data *userSQLQuery) []string {
 	resp, err := s.doGet(fmt.Sprintf("%s%s%d%s", s.BaseURL, "/api/v1/users/", data.ID, "/doorpermissionset"))
 	if err != nil {
-		log.Error().Err(err).Msg("Unable to get exact permissions")
+		slog.Error("Unable to get exact permissions", "error", err)
 		return []string{data.AccessLevelName}
 	}
 	bodyData, _ := io.ReadAll(resp.Body)
@@ -786,7 +786,7 @@ func (s *Site) getExactAccessLevel(data *userSQLQuery) []string {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to get permissions")
+		s.logger.Error("Unable to get permissions", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return []string{data.AccessLevelName}
 	}
 	permissions := Permission{}
@@ -801,14 +801,14 @@ func (s *Site) getExactAccessLevel(data *userSQLQuery) []string {
 		if s.AccessLevels[permissions.AccessLevels[index]] != nil {
 			accessLevels = append(accessLevels, s.AccessLevels[permissions.AccessLevels[index]].Name)
 		} else {
-			log.Debug().Str("Site", s.Name).Interface("Access Level ID", permissions.AccessLevels[index]).Interface("User", data.Firstname+" "+data.Surname).Msg("Discarding invalid access level")
+			slog.Debug("Discarding invalid access level", "Site", s.Name, "Access Level ID", permissions.AccessLevels[index], "User", data.Firstname+" "+data.Surname)
 		}
 	}
 	for index := range permissions.IndividualPermissions {
 		if s.AccessLevels[permissions.IndividualPermissions[index].ID] != nil {
 			accessLevels = append(accessLevels, s.AccessLevels[permissions.IndividualPermissions[index].ID].Name)
 		} else {
-			log.Debug().Str("Site", s.Name).Interface("Idv Perm ID", permissions.IndividualPermissions[index].ID).Interface("User", data.Firstname+" "+data.Surname).Msg("Discarding invalid access level")
+			slog.Debug("Discarding invalid access level", "Site", s.Name, "Idv Perm ID", permissions.IndividualPermissions[index].ID, "User", data.Firstname+" "+data.Surname)
 		}
 	}
 	return accessLevels
@@ -839,7 +839,7 @@ func (s *Site) updateLevels() (map[int]*AccessLevel, error) {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to pull access levels")
+		s.logger.Error("Unable to pull access levels", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return nil, errors.New("unable to pull access levels")
 	}
 	accesslevels := []*AccessLevel{}
@@ -862,7 +862,7 @@ func (s *Site) updateAreas() (map[int]*AccessLevel, error) {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to pull access levels")
+		s.logger.Error("Unable to pull access levels", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return nil, errors.New("unable to pull access levels")
 	}
 	accesslevels := []*Area{}
@@ -911,7 +911,7 @@ func (s *Site) getDoors() ([]*Door, error) {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to pull doors")
+		s.logger.Error("Unable to pull doors", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return nil, errors.New("unable to pull doors")
 	}
 	doorSlice := []*Door{}
@@ -956,7 +956,7 @@ func (s *Site) UpdateDepartments() error {
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode != http.StatusOK {
-		s.logger.Error().Int("Status", resp.StatusCode).Str("URL", resp.Request.URL.String()).Msg("Unable to update doors")
+		s.logger.Error("Unable to update doors", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
 		return errors.New("unable to update doors")
 	}
 	departments := []*Department{}

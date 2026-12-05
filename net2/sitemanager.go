@@ -5,18 +5,17 @@ import (
 	"crypto/tls"
 	"fmt"
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sync"
 	"time"
 )
 
-func GetSites(conf *config.Config, logger *zerolog.Logger) []*Site {
+func GetSites(conf *config.Config, logger *slog.Logger) []*Site {
 	sites := make([]*Site, 0, len(conf.Sites))
 	for index := range conf.Sites {
 		var baseURL string
@@ -74,7 +73,7 @@ type SiteManager struct {
 	mu      sync.RWMutex
 	started bool
 	sites   map[int]*Site
-	Logger  *zerolog.Logger
+	Logger  *slog.Logger
 }
 
 func (m *SiteManager) Start(sites []*Site) error {
@@ -91,11 +90,11 @@ func (m *SiteManager) Start(sites []*Site) error {
 		sitesByID[site.SiteID] = site
 	}
 	m.sites = sitesByID
-	log.Info().Msg("Starting sites")
+	slog.Info("Starting sites")
 	var firstErr error
 	started := make([]*Site, 0, len(m.sites))
 	for _, site := range lo.Values(m.sites) {
-		log.Debug().Str("Site", site.Name).Msg("Starting site")
+		slog.Debug("Starting site", "Site", site.Name)
 		err := site.Start()
 		if err != nil {
 			firstErr = fmt.Errorf("unable to start site %s: %w", site.Name, err)
@@ -157,7 +156,7 @@ func (m *SiteManager) Count() int {
 
 func (m *SiteManager) UpdateAll() {
 	start := time.Now()
-	log.Debug().Msg("Update all sites started")
+	slog.Debug("Update all sites started")
 	m.mu.RLock()
 	sites := lo.Values(m.sites)
 	m.mu.RUnlock()
@@ -171,5 +170,5 @@ func (m *SiteManager) UpdateAll() {
 	}
 	wg.Wait()
 	total := time.Now().Sub(start).Milliseconds()
-	log.Debug().Int64("Total (ms)", total).Msg("Update all sites finished")
+	slog.Debug("Update all sites finished", "Total (ms)", total)
 }

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/greboid/net2/net2"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/errgroup"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,7 +22,7 @@ type Server struct {
 
 func (s *Server) listenAndServe() error {
 	if err := s.Server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Debug().Err(err).Msg("Server error")
+		slog.Debug("Server error", "error", err)
 		return err
 	}
 	<-s.shutdown
@@ -43,7 +43,7 @@ func (s *Server) waitForShutdown(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := s.Server.Shutdown(ctx)
-	log.Debug().Err(err).Msg("Server shutdown")
+	slog.Debug("Server shutdown", "error", err)
 	defer close(s.shutdown)
 	return err
 }

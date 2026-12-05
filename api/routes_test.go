@@ -12,7 +12,7 @@ import (
 
 	"github.com/greboid/net2/config"
 	"github.com/greboid/net2/net2"
-	"github.com/rs/zerolog"
+	"log/slog"
 )
 
 const (
@@ -61,7 +61,7 @@ func apiDoorCommandHandler(failDoor42 bool) http.HandlerFunc {
 // handoff, and the real site methods behind every handler.
 func newTestRoutes(t *testing.T) http.Handler {
 	t.Helper()
-	logger := zerolog.New(io.Discard)
+	logger := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/authorization/tokens", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -165,8 +165,8 @@ func newTestRoutes(t *testing.T) http.Handler {
 				},
 			},
 		},
-	}, &logger)
-	manager := &net2.SiteManager{Logger: &logger}
+	}, logger)
+	manager := &net2.SiteManager{Logger: logger}
 	if err := manager.Start(sites); err != nil {
 		t.Fatalf("unable to start site manager: %v", err)
 	}

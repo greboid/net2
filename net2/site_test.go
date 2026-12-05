@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/greboid/net2/config"
-	"github.com/rs/zerolog"
+	"log/slog"
 )
 
 // TestDoRequestReplaysBodyAfter401 verifies that a request retried after an
@@ -33,11 +33,11 @@ func TestDoRequestReplaysBodyAfter401(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	logger := zerolog.New(io.Discard)
+	logger := slog.New(slog.DiscardHandler)
 	site := &Site{
 		BaseURL:    srv.URL,
 		httpClient: srv.Client(),
-		logger:     &logger,
+		logger:     logger,
 		clientID:   "testclient",
 		Doors:      map[uint64]*Door{42: {ID: 42}},
 		config:     &config.SiteConfig{Username: "user", Password: "pass"},
@@ -59,8 +59,8 @@ func TestDoRequestReplaysBodyAfter401(t *testing.T) {
 // TestSiteManagerRejectsDuplicateSiteIDs ensures two sites sharing an id
 // fail fast instead of silently shadowing each other.
 func TestSiteManagerRejectsDuplicateSiteIDs(t *testing.T) {
-	logger := zerolog.New(io.Discard)
-	manager := &SiteManager{Logger: &logger}
+	logger := slog.New(slog.DiscardHandler)
+	manager := &SiteManager{Logger: logger}
 	err := manager.Start([]*Site{
 		{SiteID: 1, Name: "One"},
 		{SiteID: 1, Name: "OneAgain"},
@@ -76,15 +76,15 @@ func TestSiteManagerRejectsDuplicateSiteIDs(t *testing.T) {
 // TestStopWithoutStart ensures Stop is safe when Start never got as far as
 // creating the scheduler.
 func TestStopWithoutStart(t *testing.T) {
-	logger := zerolog.New(io.Discard)
-	site := &Site{Name: "NeverStarted", logger: &logger}
+	logger := slog.New(slog.DiscardHandler)
+	site := &Site{Name: "NeverStarted", logger: logger}
 	site.Stop() // must not panic
 }
 
 // TestMarshalJSONShape checks the API summary shape for sites.
 func TestMarshalJSONShape(t *testing.T) {
-	logger := zerolog.New(io.Discard)
-	site := &Site{SiteID: 3, Name: "HQ", logger: &logger}
+	logger := slog.New(slog.DiscardHandler)
+	site := &Site{SiteID: 3, Name: "HQ", logger: logger}
 	data, err := site.MarshalJSON()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -101,12 +101,12 @@ func newLocalIDFieldSite(t *testing.T, handler func(w http.ResponseWriter, _ *ht
 	mux.HandleFunc("/api/v1/users/customfieldnames", handler)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	logger := zerolog.New(io.Discard)
+	logger := slog.New(slog.DiscardHandler)
 	return &Site{
 		BaseURL:          srv.URL,
 		httpClient:       srv.Client(),
 		Name:             "LocalID",
-		logger:           &logger,
+		logger:           logger,
 		localIDFieldName: "StaffID",
 	}
 }
