@@ -674,6 +674,9 @@ func (s *Site) AddUserAccessLevel(userID int, accesslevel int) error {
 	return s.putPermissionSet(userID, permissions)
 }
 
+// SequenceDoor opens each door in turn, pausing after each one.  It stops at
+// the first door that fails to open, so that doors which depend on an earlier
+// one (such as interlocked doors) are not opened without it.
 func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
 	for _, value := range items {
 		var err error
@@ -683,7 +686,8 @@ func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
 			err = s.OpenDoor(value.Door)
 		}
 		if err != nil {
-			slog.Error("Unable to open door in sequence", "error", err, "Doors", items)
+			slog.Error("Unable to open door in sequence, stopping", "error", err, "Door", value.Door, "Doors", items)
+			return
 		}
 		time.Sleep(value.Time)
 	}

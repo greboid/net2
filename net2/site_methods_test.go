@@ -2,9 +2,12 @@ package net2
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -314,14 +317,57 @@ func TestUpdateUserNameAndExpiryAndAccessLevel(t *testing.T) {
 	}
 }
 
-func TestSequenceDoor(t *testing.T) {
-	site := newTestSite(t)
-	site.Doors = map[uint64]*Door{8: {ID: 8}, 999: {ID: 999}}
-	// A failing door must be logged and skipped, not panic or block.
-	site.SequenceDoor(
-		DoorSequenceItem{Door: 8},
-		DoorSequenceItem{Door: 999},
-	)
+func TestSequenceDoorStopsAtFirstFailure(t *testing.T) {
+	tests := []struct {
+		name    string
+		failing DoorSequenceItem
+		want    []string
+	}{
+		{"rejected", DoorSequenceItem{Door: 2, Time: time.Hour}, []string{"open 1", "open 2"}},
+		{"rejected with open time", DoorSequenceItem{Door: 2, Time: time.Hour, OpenTime: time.Second}, []string{"open 1", "control 2"}},
+		{"unreachable", DoorSequenceItem{Door: 3, Time: time.Hour}, []string{"open 1", "open 3"}},
+		{"unknown door", DoorSequenceItem{Door: 404, Time: time.Hour}, []string{"open 1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls []string
+				transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					var payload struct {
+						DoorID uint64 `json:"doorId"`
+					}
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						return nil, err
+					}
+					calls = append(calls, fmt.Sprintf("%s %d", path.Base(req.URL.Path), payload.DoorID))
+					status := http.StatusOK
+					switch payload.DoorID {
+					case 2:
+						status = http.StatusInternalServerError
+					case 3:
+						return nil, errors.New("unreachable")
+					}
+					return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+				})
+				site := &Site{
+					BaseURL:    "http://net2.example",
+					httpClient: &http.Client{Transport: transport},
+					logger:     discardLogger(),
+					config:     &config.SiteConfig{},
+					Doors:      map[uint64]*Door{1: {ID: 1}, 2: {ID: 2}, 3: {ID: 3}, 4: {ID: 4}},
+				}
+
+				start := time.Now()
+				site.SequenceDoor(DoorSequenceItem{Door: 1, Time: time.Minute}, tt.failing, DoorSequenceItem{Door: 4})
+				if !slices.Equal(calls, tt.want) {
+					t.Errorf("expected calls %v, got %v", tt.want, calls)
+				}
+				if elapsed := time.Since(start); elapsed != time.Minute {
+					t.Errorf("expected no pause after the failed door, took %v", elapsed)
+				}
+			})
+		})
+	}
 }
 
 // roundTripFunc adapts a function to http.RoundTripper.
