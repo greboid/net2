@@ -22,10 +22,15 @@ type MessageResponse struct {
 	Message string `json:"message,omitempty"`
 }
 
+// noAccessLevel removes all of a user's access.
+const noAccessLevel = -1
+
 type UpdateUserData struct {
-	FirstName   string `json:"FirstName"`
-	LastName    string `json:"LastName"`
-	AccessLevel int    `json:"AccessLevel"`
+	FirstName string `json:"FirstName"`
+	LastName  string `json:"LastName"`
+	// AccessLevel is nil when omitted: activating a user requires one, while
+	// deactivating a user without one removes all of their access.
+	AccessLevel *int `json:"AccessLevel"`
 }
 
 func (d *UpdateUserData) Bind(_ *http.Request) error {
@@ -494,12 +499,17 @@ func (s *Server) activateAndUpdate(w http.ResponseWriter, r *http.Request) {
 		render.JSON(w, r, MessageResponse{Error: err.Error()})
 		return
 	}
+	if data.AccessLevel == nil {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, MessageResponse{Error: "missing required field AccessLevel"})
+		return
+	}
 	err = s.site(r).UpdateUserNameAndExpiryAndAccessLevel(
 		s.userID(r),
 		data.FirstName,
 		data.LastName,
 		net2.GetTomorrow(),
-		data.AccessLevel,
+		*data.AccessLevel,
 	)
 	if err != nil {
 		render.Status(r, http.StatusInternalServerError)
@@ -518,12 +528,16 @@ func (s *Server) deactivateAndUpdate(w http.ResponseWriter, r *http.Request) {
 		render.JSON(w, r, MessageResponse{Error: err.Error()})
 		return
 	}
+	accessLevel := noAccessLevel
+	if data.AccessLevel != nil {
+		accessLevel = *data.AccessLevel
+	}
 	err = s.site(r).UpdateUserNameAndExpiryAndAccessLevel(
 		s.userID(r),
 		data.FirstName,
 		data.LastName,
 		net2.GetYesterday(),
-		data.AccessLevel,
+		accessLevel,
 	)
 	if err != nil {
 		render.Status(r, http.StatusInternalServerError)
