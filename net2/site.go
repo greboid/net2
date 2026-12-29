@@ -678,19 +678,43 @@ func (s *Site) AddUserAccessLevel(userID int, accesslevel int) error {
 // the first door that fails to open, so that doors which depend on an earlier
 // one (such as interlocked doors) are not opened without it.
 func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
-	for _, value := range items {
-		var err error
-		if value.OpenTime > 0 {
-			err = s.OpenDoorWithRelay(value.Door, false, value.OpenTime)
-		} else {
-			err = s.OpenDoor(value.Door)
-		}
-		if err != nil {
-			slog.Error("Unable to open door in sequence, stopping", "error", err, "Door", value.Door, "Doors", items)
+	for _, item := range items {
+		if err := s.openSequenceItem(item); err != nil {
 			return
 		}
-		time.Sleep(value.Time)
+		time.Sleep(item.Time)
 	}
+}
+
+// StartDoorSequence opens the first door, returning an error if that fails,
+// then carries on with the rest of the sequence in the background.
+func (s *Site) StartDoorSequence(items ...DoorSequenceItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if err := s.openSequenceItem(items[0]); err != nil {
+		return err
+	}
+	if len(items) > 1 {
+		go func() {
+			time.Sleep(items[0].Time)
+			s.SequenceDoor(items[1:]...)
+		}()
+	}
+	return nil
+}
+
+func (s *Site) openSequenceItem(item DoorSequenceItem) error {
+	var err error
+	if item.OpenTime > 0 {
+		err = s.OpenDoorWithRelay(item.Door, false, item.OpenTime)
+	} else {
+		err = s.OpenDoor(item.Door)
+	}
+	if err != nil {
+		slog.Error("Unable to open door in sequence, stopping", "error", err, "Site", s.Name, "Door", item.Door)
+	}
+	return err
 }
 
 func (s *Site) UpdateUserNameAndExpiryAndAccessLevel(userid int, firstname string, surname string, expiry time.Time, level int) error {

@@ -630,9 +630,11 @@ func (s *Server) sequenceDoors(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	site := s.site(r)
-	go func() {
-		site.SequenceDoor(doors...)
-	}()
+	if err := site.StartDoorSequence(doors...); err != nil {
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, MessageResponse{Error: "Error opening first door in sequence"})
+		return
+	}
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, MessageResponse{Message: "Sequence triggered"})
 }
@@ -728,9 +730,11 @@ func (s *Server) openOpenableDoor(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	go func() {
-		site.SequenceDoor(doors...)
-	}()
+	if err := site.StartDoorSequence(doors...); err != nil {
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, MessageResponse{Error: "Error opening first door in sequence"})
+		return
+	}
 
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, MessageResponse{Message: "Openable door sequence triggered"})

@@ -370,6 +370,83 @@ func TestSequenceDoorStopsAtFirstFailure(t *testing.T) {
 	}
 }
 
+func TestStartDoorSequence(t *testing.T) {
+	tests := []struct {
+		name      string
+		doors     []uint64
+		wantErr   bool
+		wantFirst []uint64 // opened by the time it returns
+		wantAll   []uint64
+	}{
+		{"all open", []uint64{1, 2, 3}, false, []uint64{1}, []uint64{1, 2, 3}},
+		{"single door", []uint64{1}, false, []uint64{1}, []uint64{1}},
+		{"first fails", []uint64{999, 1}, true, []uint64{999}, []uint64{999}},
+		{"later fails", []uint64{1, 999, 2}, false, []uint64{1}, []uint64{1, 999}},
+		{"empty", nil, false, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var mu sync.Mutex
+				var opened []uint64
+				start := time.Now()
+				var last time.Duration
+				transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					var payload struct {
+						DoorID uint64 `json:"doorId"`
+					}
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						return nil, err
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					opened = append(opened, payload.DoorID)
+					last = time.Since(start)
+					status := http.StatusOK
+					if payload.DoorID == 999 {
+						status = http.StatusInternalServerError
+					}
+					return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+				})
+				site := &Site{
+					BaseURL:    "http://net2.example",
+					httpClient: &http.Client{Transport: transport},
+					logger:     discardLogger(),
+					config:     &config.SiteConfig{},
+					Doors:      map[uint64]*Door{1: {ID: 1}, 2: {ID: 2}, 3: {ID: 3}, 999: {ID: 999}},
+				}
+				var items []DoorSequenceItem
+				for _, door := range tt.doors {
+					items = append(items, DoorSequenceItem{Door: door, Time: time.Minute})
+				}
+
+				err := site.StartDoorSequence(items...)
+				if (err != nil) != tt.wantErr {
+					t.Errorf("expected error %v, got %v", tt.wantErr, err)
+				}
+				if elapsed := time.Since(start); elapsed != 0 {
+					t.Errorf("expected to return without pausing, took %v", elapsed)
+				}
+				mu.Lock()
+				if !slices.Equal(opened, tt.wantFirst) {
+					t.Errorf("expected %v opened before returning, got %v", tt.wantFirst, opened)
+				}
+				mu.Unlock()
+
+				time.Sleep(time.Hour)
+				mu.Lock()
+				defer mu.Unlock()
+				if !slices.Equal(opened, tt.wantAll) {
+					t.Errorf("expected %v opened in total, got %v", tt.wantAll, opened)
+				}
+				if want := time.Duration(max(len(tt.wantAll)-1, 0)) * time.Minute; last != want {
+					t.Errorf("expected the last door to be opened after %v, got %v", want, last)
+				}
+			})
+		})
+	}
+}
+
 // roundTripFunc adapts a function to http.RoundTripper.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

@@ -137,6 +137,8 @@ func TestPostEndpoints(t *testing.T) {
 		{"remove access level", "/api/v1/sites/1/users/7/removeaccesslevel?level=1", "", "User access level removed"},
 		{"change department", "/api/v1/sites/1/users/7/changedepartment?department=4", "", "User department set"},
 		{"open openable door", "/api/v1/sites/1/doors/openable/Garage/open", "", "Openable door sequence triggered"},
+		{"openable door failing after the first", "/api/v1/sites/1/doors/openable/Broken%20Later/open", "", "Openable door sequence triggered"},
+		{"empty sequence", "/api/v1/sites/1/doors/sequence", "[]", "Sequence triggered"},
 		{"activate department", "/api/v1/sites/1/departments/Staff%20-%20Front%20Desk/activate", "", "Successfully activated 2 users in department 'Staff - Front Desk'"},
 	}
 	for _, tc := range tests {
@@ -224,6 +226,8 @@ func TestPostEndpointsErrors(t *testing.T) {
 		{"relay 1 on failing door", "/api/v1/sites/1/doors/999/relay1", "", 500, "Error opening door"},
 		{"relay 2 on failing door", "/api/v1/sites/1/doors/999/relay2", "", 500, "Error opening door"},
 		{"close failing door", "/api/v1/sites/1/doors/999/close", "", 500, "Error closing door"},
+		{"openable door failing on the first", "/api/v1/sites/1/doors/openable/Broken/open", "", 500, "Error opening first door in sequence"},
+		{"sequence failing on the first door", "/api/v1/sites/1/doors/sequence", `[{"door":"999"},{"door":"8"}]`, 500, "Error opening first door in sequence"},
 		{"unknown openable door", "/api/v1/sites/1/doors/openable/Nope/open", "", 404, "openable door not found"},
 		{"unknown department", "/api/v1/sites/1/departments/Nope/activate", "", 404, "department not found"},
 		{"reset anti passback failure", "/api/v1/sites/1/users/998/resetantipassback", "", 500, "Error resetting anti passback"},

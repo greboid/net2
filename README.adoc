@@ -34,7 +34,7 @@ Sites connect over plain HTTP by default.  If the Net2 API is served over HTTPS 
 
 At present the monitored doors and openable doors fields aren't used by the API, but will be in the future.
 
-Each step of an openable door sequence opens a door, then waits for `duration` (default `0s`) before the next step.  If a door fails to open the sequence stops, and the remaining doors are not opened.  By default the door stays open for the open time configured in Net2; set `openTime` on a step to hold its relay open for that long instead.  The `/doors/sequence` endpoint accepts the same per-step `time` and `openTime` fields, e.g. `[{"door":"8","time":"45s","openTime":"10s"},{"door":"9"}]`.
+Each step of an openable door sequence opens a door, then waits for `duration` (default `0s`) before the next step.  If a door fails to open the sequence stops, and the remaining doors are not opened.  Requests to run a sequence wait for the first door, and return an error if it fails to open; failures of later doors are only logged.  By default the door stays open for the open time configured in Net2; set `openTime` on a step to hold its relay open for that long instead.  The `/doors/sequence` endpoint accepts the same per-step `time` and `openTime` fields, e.g. `[{"door":"8","time":"45s","openTime":"10s"},{"door":"9"}]`.
 
 The departments are currently required, although I will be looking to make this more flexible:
 

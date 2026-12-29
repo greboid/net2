@@ -147,6 +147,8 @@ func newTestRoutes(t *testing.T) http.Handler {
 		MonitoredDoors: []config.MonitoredDoor{{ID: 8, Name: "Front Entrance", Zone: "Lobby"}},
 		OpenableDoors: []config.OpenableDoor{
 			{Name: "Garage", Sequence: []config.DoorSequence{{ID: 8}, {ID: 42}}},
+			{Name: "Broken", Sequence: []config.DoorSequence{{ID: 999}, {ID: 8}}},
+			{Name: "Broken Later", Sequence: []config.DoorSequence{{ID: 8}, {ID: 999}}},
 		},
 	}, "test", "http://net2.test", srv.Client(), logger)}
 	manager := &net2.SiteManager{Logger: logger}
