@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -148,24 +149,46 @@ func TestGetUserPicture(t *testing.T) {
 	}
 }
 
+func TestGetUserPictureFailsWhenTruncated(t *testing.T) {
+	site := newTestSite(t)
+	site.Users = map[int]*User{1: {ID: 1, LocalID: "5001"}}
+	site.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := io.MultiReader(strings.NewReader("jpeg"), iotest.ErrReader(io.ErrUnexpectedEOF))
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(body), Request: req}, nil
+	})}
+	if _, err := site.GetUserPicture(1); err == nil {
+		t.Error("expected error for a truncated picture, got nil")
+	}
+	if _, err := site.GetUserPictureByLocalID("5001"); err == nil {
+		t.Error("expected error for a truncated picture by local ID, got nil")
+	}
+}
+
 func TestGetUserPictureByLocalID(t *testing.T) {
 	site := newTestSite(t)
 	site.Users = map[int]*User{
 		1: {ID: 1, LocalID: "5001"},
 		2: {ID: 2, LocalID: "5002"},
 		3: {ID: 3, LocalID: "5001"},
+		4: {ID: 4, LocalID: "00123"},
 	}
-	picture, err := site.GetUserPictureByLocalID(5002)
+	if _, err := site.GetUserPictureByLocalID("00123"); err != nil {
+		t.Errorf("expected picture for a local ID with leading zeros, got %v", err)
+	}
+	if _, err := site.GetUserPictureByLocalID("123"); err == nil {
+		t.Error("expected error for a local ID missing its leading zeros, got nil")
+	}
+	picture, err := site.GetUserPictureByLocalID("5002")
 	if err != nil {
 		t.Fatalf("expected picture for local ID 5002, got %v", err)
 	}
 	if string(picture) != "jpegbytes" {
 		t.Errorf("unexpected picture body %q", picture)
 	}
-	if _, err := site.GetUserPictureByLocalID(5001); err == nil {
+	if _, err := site.GetUserPictureByLocalID("5001"); err == nil {
 		t.Error("expected error when several users share a local ID, got nil")
 	}
-	if _, err := site.GetUserPictureByLocalID(9999); err == nil {
+	if _, err := site.GetUserPictureByLocalID("9999"); err == nil {
 		t.Error("expected error for unknown local ID, got nil")
 	}
 }

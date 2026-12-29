@@ -171,7 +171,7 @@ func TestConcurrentUpdateAndReads(t *testing.T) {
 				_ = site.GetStaff()
 				_ = site.GetVisitors()
 				_ = site.hasDoor(1)
-				_, _ = site.GetUserPictureByLocalID(1)
+				_, _ = site.GetUserPictureByLocalID("1")
 				_ = site.RemoveUserAccessLevel(1, 1)
 			}
 		}

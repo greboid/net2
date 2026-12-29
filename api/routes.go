@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -269,6 +270,16 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, s.site(r).GetUser(s.userID(r)))
 }
 
+// pictureContentType returns the type of the given picture, which may be a
+// user's photo or the PNG placeholder.  Anything unrecognised is assumed to be
+// a JPEG, as Net2 serves.
+func pictureContentType(picture []byte) string {
+	if contentType := http.DetectContentType(picture); strings.HasPrefix(contentType, "image/") {
+		return contentType
+	}
+	return "image/jpeg"
+}
+
 func (s *Server) getUserPicture(w http.ResponseWriter, r *http.Request) {
 	picture, err := s.site(r).GetUserPicture(s.userID(r))
 	if err != nil {
@@ -276,21 +287,20 @@ func (s *Server) getUserPicture(w http.ResponseWriter, r *http.Request) {
 		render.JSON(w, r, MessageResponse{Error: "Error getting picture"})
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", pictureContentType(picture))
 	render.Status(r, http.StatusOK)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(picture)
 }
 
 func (s *Server) getUserPictureByLocalID(w http.ResponseWriter, r *http.Request) {
-	localID, _ := strconv.Atoi(chi.URLParam(r, "localID"))
-	picture, err := s.site(r).GetUserPictureByLocalID(localID)
+	picture, err := s.site(r).GetUserPictureByLocalID(chi.URLParam(r, "localID"))
 	if err != nil {
 		render.Status(r, http.StatusNotFound)
 		render.JSON(w, r, MessageResponse{Error: "Error getting picture"})
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", pictureContentType(picture))
 	render.Status(r, http.StatusOK)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(picture)

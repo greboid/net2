@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -114,33 +113,19 @@ func (s *Site) GetUserPicture(userID int) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, errors.New("user not found")
 	}
-	body, err := io.ReadAll(resp.Body)
-	return body, nil
+	return io.ReadAll(resp.Body)
 }
 
-func (s *Site) GetUserPictureByLocalID(localID int) ([]byte, error) {
-	var localIDString = strconv.Itoa(localID)
+func (s *Site) GetUserPictureByLocalID(localID string) ([]byte, error) {
 	s.stateLock.RLock()
-	var userIDs = lo.Values(lo.PickBy(s.Users, func(_ int, user *User) bool {
-		return user.LocalID == localIDString
+	users := lo.Values(lo.PickBy(s.Users, func(_ int, user *User) bool {
+		return user.LocalID == localID
 	}))
 	s.stateLock.RUnlock()
-	if len(userIDs) != 1 {
+	if len(users) != 1 {
 		return nil, errors.New("user not found")
 	}
-	resp, err := s.doGet(fmt.Sprintf("%s/api/v1/users/%d/image", s.BaseURL, userIDs[0].ID))
-	if err != nil {
-		return nil, err
-	}
-	defer drainBody(resp)
-	if resp.StatusCode == http.StatusNotFound {
-		return photoneeded, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New("user not found")
-	}
-	body, err := io.ReadAll(resp.Body)
-	return body, nil
+	return s.GetUserPicture(users[0].ID)
 }
 
 func (s *Site) GetBlankPicture() ([]byte, error) {

@@ -381,7 +381,7 @@ func TestPlaceholderPictureForMissingImage(t *testing.T) {
 	if recorder.Body.Len() == 0 {
 		t.Error("expected non-empty placeholder image")
 	}
-	if got := recorder.Header().Get("Content-Type"); got != "image/jpeg" {
-		t.Errorf("expected image/jpeg content type, got %q", got)
+	if got := recorder.Header().Get("Content-Type"); got != "image/png" {
+		t.Errorf("expected image/png content type, got %q", got)
 	}
 }
