@@ -294,7 +294,7 @@ func (s *Site) OpenDoor(doorID uint64) error {
 	return nil
 }
 
-func (s *Site) OpenDoorWithRelay(doorID uint64, secondRelay bool) error {
+func (s *Site) OpenDoorWithRelay(doorID uint64, secondRelay bool, openTime time.Duration) error {
 	var relay string
 	if secondRelay {
 		relay = "Relay2"
@@ -306,7 +306,7 @@ func (s *Site) OpenDoorWithRelay(doorID uint64, secondRelay bool) error {
 		"RelayFunction": map[string]any{
 			"RelayId":       relay,
 			"RelayAction":   "TimedOpen",
-			"RelayOpenTime": 1000,
+			"RelayOpenTime": openTime.Milliseconds(),
 		},
 	})
 	if !s.hasDoor(doorID) {
@@ -596,7 +596,12 @@ func (s *Site) AddUserAccessLevel(userID int, accesslevel int) error {
 
 func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
 	for _, value := range items {
-		err := s.OpenDoor(value.Door)
+		var err error
+		if value.OpenTime > 0 {
+			err = s.OpenDoorWithRelay(value.Door, false, value.OpenTime)
+		} else {
+			err = s.OpenDoor(value.Door)
+		}
 		if err != nil {
 			slog.Error("Unable to open door in sequence", "error", err, "Doors", items)
 		}

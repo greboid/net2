@@ -60,6 +60,7 @@ sites:
         sequence:
           - id: 8
             duration: 2s
+            openTime: 10s
           - id: 9
             duration: 500ms
 `)
@@ -76,5 +77,11 @@ sites:
 	}
 	if time.Duration(sequence[1].Duration) != 500*time.Millisecond {
 		t.Errorf("expected 500ms second step, got %s", time.Duration(sequence[1].Duration))
+	}
+	if time.Duration(sequence[0].OpenTime) != 10*time.Second {
+		t.Errorf("expected 10s open time on first step, got %s", time.Duration(sequence[0].OpenTime))
+	}
+	if sequence[1].OpenTime != 0 {
+		t.Errorf("expected no open time on second step, got %s", time.Duration(sequence[1].OpenTime))
 	}
 }

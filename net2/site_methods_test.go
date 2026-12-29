@@ -193,16 +193,16 @@ func TestDoorCommands(t *testing.T) {
 		t.Error("expected OpenDoor of an unknown door to fail")
 	}
 
-	if err := site.OpenDoorWithRelay(8, false); err != nil {
+	if err := site.OpenDoorWithRelay(8, false, time.Second); err != nil {
 		t.Errorf("expected relay 1 open to succeed, got %v", err)
 	}
-	if err := site.OpenDoorWithRelay(8, true); err != nil {
+	if err := site.OpenDoorWithRelay(8, true, time.Second); err != nil {
 		t.Errorf("expected relay 2 open to succeed, got %v", err)
 	}
-	if err := site.OpenDoorWithRelay(42, false); err == nil {
+	if err := site.OpenDoorWithRelay(42, false, time.Second); err == nil {
 		t.Error("expected relay open of failing door to fail")
 	}
-	if err := site.OpenDoorWithRelay(999, false); err == nil {
+	if err := site.OpenDoorWithRelay(999, false, time.Second); err == nil {
 		t.Error("expected relay open of an unknown door to fail")
 	}
 
@@ -380,6 +380,60 @@ func TestSequenceDoorOrderAndTiming(t *testing.T) {
 			t.Errorf("expected doors opened in order [1 2 3], got %v", opened)
 		}
 	})
+}
+
+func TestSequenceDoorOpenTime(t *testing.T) {
+	type call struct {
+		path     string
+		doorID   uint64
+		openTime int64
+	}
+	var mu sync.Mutex
+	var calls []call
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		var payload struct {
+			DoorID        uint64 `json:"doorId"`
+			RelayFunction struct {
+				RelayID       string `json:"RelayId"`
+				RelayOpenTime int64  `json:"RelayOpenTime"`
+			} `json:"RelayFunction"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		calls = append(calls, call{req.URL.Path, payload.DoorID, payload.RelayFunction.RelayOpenTime})
+		mu.Unlock()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader("")),
+		}, nil
+	})
+	site := &Site{
+		BaseURL:    "http://net2.example",
+		httpClient: &http.Client{Transport: transport},
+		logger:     discardLogger(),
+		config:     &config.SiteConfig{},
+		Doors:      map[uint64]*Door{1: {ID: 1}, 2: {ID: 2}},
+	}
+
+	site.SequenceDoor(
+		DoorSequenceItem{Door: 1, OpenTime: 7500 * time.Millisecond},
+		DoorSequenceItem{Door: 2},
+	)
+
+	want := []call{
+		{"/api/v1/commands/door/control", 1, 7500},
+		{"/api/v1/commands/door/open", 2, 0},
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("expected calls %v, got %v", want, calls)
+	}
 }
 
 func TestGetTomorrowAndYesterday(t *testing.T) {

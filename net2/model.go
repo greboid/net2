@@ -120,8 +120,9 @@ type Door struct {
 }
 
 type DoorSequenceItem struct {
-	Door uint64        `json:"door"`
-	Time time.Duration `json:"time"`
+	Door     uint64        `json:"door"`
+	Time     time.Duration `json:"time"`
+	OpenTime time.Duration `json:"openTime"`
 }
 
 type Event struct {

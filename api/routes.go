@@ -39,8 +39,9 @@ func (d *UpdateUserData) Bind(_ *http.Request) error {
 }
 
 type SequenceDoorData struct {
-	Door string `json:"door"`
-	Time string `json:"time"`
+	Door     string `json:"door"`
+	Time     string `json:"time"`
+	OpenTime string `json:"openTime"`
 }
 
 func (d *SequenceDoorData) Bind(_ *http.Request) error {
@@ -410,7 +411,7 @@ func (s *Server) openDoor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) relay1(w http.ResponseWriter, r *http.Request) {
-	err := s.site(r).OpenDoorWithRelay(s.doorID(r), false)
+	err := s.site(r).OpenDoorWithRelay(s.doorID(r), false, time.Second)
 	if err != nil {
 		render.Status(r, http.StatusInternalServerError)
 		render.JSON(w, r, MessageResponse{Error: "Error opening door"})
@@ -421,7 +422,7 @@ func (s *Server) relay1(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) relay2(w http.ResponseWriter, r *http.Request) {
-	err := s.site(r).OpenDoorWithRelay(s.doorID(r), true)
+	err := s.site(r).OpenDoorWithRelay(s.doorID(r), true, time.Second)
 	if err != nil {
 		render.Status(r, http.StatusInternalServerError)
 		render.JSON(w, r, MessageResponse{Error: "Error opening door"})
@@ -591,6 +592,16 @@ func (s *Server) sequenceDoors(w http.ResponseWriter, r *http.Request) {
 			render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
 			return
 		}
+		var openTime time.Duration
+		if data[index].OpenTime != "" {
+			openTime, err = time.ParseDuration(data[index].OpenTime)
+			if err != nil || openTime < 0 {
+				slog.Error("Unable to decode data open time for door sequence", "error", err, "openTime", data[index].OpenTime)
+				render.Status(r, http.StatusBadRequest)
+				render.JSON(w, r, MessageResponse{Error: "Error sequencing doors"})
+				return
+			}
+		}
 		door, err := strconv.ParseUint(data[index].Door, 0, 64)
 		if err != nil {
 			slog.Error("Unable to decode data door for door sequence", "error", err)
@@ -599,8 +610,9 @@ func (s *Server) sequenceDoors(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		doors = append(doors, net2.DoorSequenceItem{
-			Door: door,
-			Time: duration,
+			Door:     door,
+			Time:     duration,
+			OpenTime: openTime,
 		})
 	}
 	site := s.site(r)
@@ -696,8 +708,9 @@ func (s *Server) openOpenableDoor(w http.ResponseWriter, r *http.Request) {
 	var doors []net2.DoorSequenceItem
 	for _, item := range sequence {
 		doors = append(doors, net2.DoorSequenceItem{
-			Door: uint64(item.ID),
-			Time: time.Duration(item.Duration),
+			Door:     uint64(item.ID),
+			Time:     time.Duration(item.Duration),
+			OpenTime: time.Duration(item.OpenTime),
 		})
 	}
 

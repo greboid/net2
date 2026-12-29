@@ -44,6 +44,7 @@ type OpenableDoor struct {
 type DoorSequence struct {
 	ID       int      `yaml:"id"`
 	Duration Duration `yaml:"duration"`
+	OpenTime Duration `yaml:"openTime"`
 }
 
 type Duration time.Duration

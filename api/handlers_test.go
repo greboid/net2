@@ -164,6 +164,15 @@ func TestSequenceDoors(t *testing.T) {
 	}
 }
 
+func TestSequenceDoorsWithOpenTime(t *testing.T) {
+	handler := newTestRoutes(t)
+	recorder := doRequest(t, handler, http.MethodPost, "/api/v1/sites/1/doors/sequence",
+		strings.NewReader(`[{"door":"8","time":"0s","openTime":"5s"},{"door":"42"}]`))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestSequenceDoorsDefaultsMissingTime(t *testing.T) {
 	handler := newTestRoutes(t)
 	recorder := doRequest(t, handler, http.MethodPost, "/api/v1/sites/1/doors/sequence",
@@ -181,6 +190,8 @@ func TestSequenceDoorsBadRequests(t *testing.T) {
 	}{
 		{"malformed json", strings.NewReader(`[{"door":`)},
 		{"invalid duration", strings.NewReader(`[{"door":"8","time":"later"}]`)},
+		{"invalid open time", strings.NewReader(`[{"door":"8","openTime":"ages"}]`)},
+		{"negative open time", strings.NewReader(`[{"door":"8","openTime":"-5s"}]`)},
 		{"invalid door number", strings.NewReader(`[{"door":"garage"}]`)},
 		{"unreadable body", iotest.ErrReader(errors.New("body unreadable"))},
 	}
