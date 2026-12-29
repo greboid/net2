@@ -38,4 +38,8 @@ jobs:
       - uses: actions/toolkit/docker-login@master
         with:
           audience: u:1:52a7a0e8-e969-4e32-8f88-85e495b5cee5
+          ghcr: ${{ secrets.GHCR_TOKEN }}
       - uses: actions/toolkit/docker-push@master
+        with:
+          ghcr: true
+          ghcr-repository: greboid/net2
