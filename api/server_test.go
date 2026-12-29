@@ -1,97 +1,116 @@
 package api
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"net"
 	"net/http"
-	"strings"
-	"syscall"
+	"sync"
 	"testing"
-	"time"
 )
+
+type pipeListener struct {
+	conns     chan net.Conn
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func newPipeListener() *pipeListener {
+	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.closeOnce.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
+}
+
+func (l *pipeListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	server, client := net.Pipe()
+	select {
+	case l.conns <- server:
+		return client, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 func TestRunWithoutInit(t *testing.T) {
 	server := &Server{}
-	if err := server.Run(); err == nil {
+	if err := server.Run(t.Context()); err == nil {
 		t.Fatal("expected Run to fail before Init, got nil")
 	}
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("unable to reserve a port: %v", err)
+func TestServerRunServesUntilContextCancelled(t *testing.T) {
+	listener := newPipeListener()
+	server := &Server{
+		listen: func(_, _ string) (net.Listener, error) { return listener, nil },
 	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatalf("unable to release reserved port: %v", err)
-	}
-	return port
-}
+	server.Init(8080, newTestRoutes(t))
 
-func TestServerRunServesAndShutsDownOnSignal(t *testing.T) {
-	handler := newTestRoutes(t)
-	port := freePort(t)
-
-	server := &Server{}
-	server.Init(port, handler)
+	ctx, cancel := context.WithCancel(t.Context())
 	runErr := make(chan error, 1)
 	go func() {
-		runErr <- server.Run()
+		runErr <- server.Run(ctx)
 	}()
 
-	// Wait until the server answers before signalling; t.Context cancels
-	// the request if the test fails or times out.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/api/v1/", port), nil)
-		if err != nil {
-			t.Fatalf("unable to build probe request: %v", err)
-		}
-		resp, err := http.DefaultClient.Do(request)
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("server did not start serving requests")
-		}
-		time.Sleep(10 * time.Millisecond)
+	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial}}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://net2.test/api/v1/", nil)
+	if err != nil {
+		t.Fatalf("unable to build request: %v", err)
+	}
+	resp, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode)
 	}
 
-	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatalf("unable to send SIGTERM: %v", err)
-	}
-	select {
-	case err := <-runErr:
-		if err != nil {
-			t.Fatalf("expected clean shutdown, got %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("server did not shut down after SIGTERM")
+	cancel()
+	if err := <-runErr; err != nil {
+		t.Fatalf("expected clean shutdown, got %v", err)
 	}
 }
 
-// TestServerRunReturnsListenError covers the case where the port cannot be
-// bound: the listen error must propagate out of Run.
 func TestServerRunReturnsListenError(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("unable to reserve a port: %v", err)
+	listenErr := errors.New("address already in use")
+	server := &Server{
+		listen: func(_, _ string) (net.Listener, error) { return nil, listenErr },
 	}
-	defer listener.Close()
-	port := listener.Addr().(*net.TCPAddr).Port
+	server.Init(8080, http.NewServeMux())
+	if err := server.Run(t.Context()); !errors.Is(err, listenErr) {
+		t.Fatalf("expected listen error, got %v", err)
+	}
+}
 
-	server := &Server{}
-	server.Init(port, http.NewServeMux())
-	err = server.Run()
-	if err == nil {
-		t.Fatal("expected listen error, got nil")
+func TestServerRunListensOnConfiguredAddress(t *testing.T) {
+	var gotNetwork, gotAddress string
+	server := &Server{
+		listen: func(network, address string) (net.Listener, error) {
+			gotNetwork, gotAddress = network, address
+			return nil, errors.New("stop")
+		},
 	}
-	if !strings.Contains(err.Error(), "address already in use") {
-		t.Errorf("expected address-in-use error, got %v", err)
+	server.Init(1234, http.NewServeMux())
+	_ = server.Run(t.Context())
+	if gotNetwork != "tcp" || gotAddress != "0.0.0.0:1234" {
+		t.Errorf("expected tcp 0.0.0.0:1234, got %s %s", gotNetwork, gotAddress)
 	}
 }

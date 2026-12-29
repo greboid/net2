@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,10 +62,6 @@ func newTestRoutes(t *testing.T) http.Handler {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/authorization/tokens", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"testtoken","expires_in":3600,"token_type":"Bearer"}`))
-	})
 	mux.HandleFunc("/api/v1/users/customfieldnames", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`[{"id":1,"name":"StaffID","type":0,"maxLength":50}]`))
 	})
@@ -143,29 +138,17 @@ func newTestRoutes(t *testing.T) http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	// The site config built below needs a real reachable address because
-	// net2.GetSites constructs its own OAuth client, so start the server on
-	// the loopback interface rather than using the in-memory network.
 	srv := httptest.NewTestServer(t, mux)
-	srv.Start()
-	address := srv.Listener.Addr().(*net.TCPAddr)
-
-	sites := net2.GetSites(&config.Config{
-		ClientID: "test",
-		Sites: []config.SiteConfig{
-			{
-				ID: 1, Name: "Test Site", IP: "127.0.0.1", Port: address.Port,
-				Username: "u", Password: "p", LocalIDField: "StaffID",
-				StaffDeptPrefix: "Staff", VisitorDeptPrefix: "Visitor",
-				ContractorDeptPrefix: "Contractor", CleanerDeptPrefix: "Clean",
-				CustomerDeptPrefix: "Customer", CancelledDeptPrefix: "Cancelled",
-				MonitoredDoors: []config.MonitoredDoor{{ID: 8, Name: "Front Entrance", Zone: "Lobby"}},
-				OpenableDoors: []config.OpenableDoor{
-					{Name: "Garage", Sequence: []config.DoorSequence{{ID: 8}, {ID: 42}}},
-				},
-			},
+	sites := []*net2.Site{net2.NewSite(&config.SiteConfig{
+		ID: 1, Name: "Test Site", LocalIDField: "StaffID",
+		StaffDeptPrefix: "Staff", VisitorDeptPrefix: "Visitor",
+		ContractorDeptPrefix: "Contractor", CleanerDeptPrefix: "Clean",
+		CustomerDeptPrefix: "Customer", CancelledDeptPrefix: "Cancelled",
+		MonitoredDoors: []config.MonitoredDoor{{ID: 8, Name: "Front Entrance", Zone: "Lobby"}},
+		OpenableDoors: []config.OpenableDoor{
+			{Name: "Garage", Sequence: []config.DoorSequence{{ID: 8}, {ID: 42}}},
 		},
-	}, logger)
+	}, "test", "http://net2.test", srv.Client(), logger)}
 	manager := &net2.SiteManager{Logger: logger}
 	if err := manager.Start(sites); err != nil {
 		t.Fatalf("unable to start site manager: %v", err)

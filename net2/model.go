@@ -24,6 +24,7 @@ type Site struct {
 	portalIDField    int
 	logger           *slog.Logger
 	httpClient       *http.Client
+	transport        http.RoundTripper
 	clientMu         sync.Mutex
 	cron             gocron.Scheduler
 	config           *config.SiteConfig

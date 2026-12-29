@@ -148,13 +148,9 @@ func TestConcurrentUpdateAndReads(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				site.UpdateAll()
-			}
+		defer close(stop)
+		for range 20 {
+			site.UpdateAll()
 		}
 	})
 
@@ -181,8 +177,6 @@ func TestConcurrentUpdateAndReads(t *testing.T) {
 		}
 	})
 
-	time.Sleep(500 * time.Millisecond)
-	close(stop)
 	wg.Wait()
 
 	// Sanity-check the final state.

@@ -24,20 +24,25 @@ func GetSites(conf *config.Config, logger *slog.Logger) []*Site {
 		} else {
 			baseURL = fmt.Sprintf("http://%s:%d", conf.Sites[index].IP, conf.Sites[index].Port)
 		}
-		sites = append(sites, &Site{
-			config:           &conf.Sites[index],
-			httpClient:       getHttpClient(conf.ClientID, conf.Sites[index].Username, conf.Sites[index].Password, baseURL, conf.Sites[index].VerifyTLS),
-			clientID:         conf.ClientID,
-			QuitChan:         make(chan bool),
-			BaseURL:          baseURL,
-			SiteID:           conf.Sites[index].ID,
-			Name:             conf.Sites[index].Name,
-			LastPolled:       time.Time{},
-			localIDFieldName: conf.Sites[index].LocalIDField,
-			logger:           logger,
-		})
+		httpClient := getHttpClient(conf.ClientID, conf.Sites[index].Username, conf.Sites[index].Password, baseURL, nil, conf.Sites[index].VerifyTLS)
+		sites = append(sites, NewSite(&conf.Sites[index], conf.ClientID, baseURL, httpClient, logger))
 	}
 	return sites
+}
+
+func NewSite(conf *config.SiteConfig, clientID string, baseURL string, httpClient *http.Client, logger *slog.Logger) *Site {
+	return &Site{
+		config:           conf,
+		httpClient:       httpClient,
+		clientID:         clientID,
+		QuitChan:         make(chan bool),
+		BaseURL:          baseURL,
+		SiteID:           conf.ID,
+		Name:             conf.Name,
+		LastPolled:       time.Time{},
+		localIDFieldName: conf.LocalIDField,
+		logger:           logger,
+	}
 }
 
 // outboundTimeout bounds each request to a Net2 server (including token
@@ -45,7 +50,7 @@ func GetSites(conf *config.Config, logger *slog.Logger) []*Site {
 // indefinitely.
 const outboundTimeout = 30 * time.Second
 
-func getHttpClient(clientID string, username string, password string, baseURL string, verifyTLS bool) *http.Client {
+func getHttpClient(clientID string, username string, password string, baseURL string, transport http.RoundTripper, verifyTLS bool) *http.Client {
 	oauthConfig := clientcredentials.Config{
 		ClientID: clientID,
 		TokenURL: fmt.Sprintf("%s/api/v1/authorization/tokens", baseURL),
@@ -58,10 +63,12 @@ func getHttpClient(clientID string, username string, password string, baseURL st
 	}
 	// Net2 serves self-signed certificates by default, so certificate
 	// verification is opt-in per site via verifyTLS.
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: !verifyTLS},
+	if transport == nil {
+		transport = &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: !verifyTLS},
+		}
 	}
-	sslcli := &http.Client{Transport: tr, Timeout: outboundTimeout}
+	sslcli := &http.Client{Transport: transport, Timeout: outboundTimeout}
 	ctx := context.Background()
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, sslcli)
 	httpClient := oauth2.NewClient(ctx, oauthConfig.TokenSource(ctx))

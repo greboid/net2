@@ -10,7 +10,6 @@ require (
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/samber/lo v1.53.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

@@ -420,7 +420,7 @@ func (s *Site) doRequest(method string, url string, body io.Reader) (*http.Respo
 		}
 		drainBody(resp)
 		s.clientMu.Lock()
-		s.httpClient = getHttpClient(s.clientID, s.config.Username, s.config.Password, s.BaseURL, s.config.VerifyTLS)
+		s.httpClient = getHttpClient(s.clientID, s.config.Username, s.config.Password, s.BaseURL, s.transport, s.config.VerifyTLS)
 		s.clientMu.Unlock()
 	}
 	return resp, err

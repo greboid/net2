@@ -15,9 +15,11 @@ import (
 // authentication failure carries the same body as the original attempt.
 func TestDoRequestReplaysBodyAfter401(t *testing.T) {
 	var attempts atomic.Int32
+	var tokenRequests atomic.Int32
 	var bodies []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/authorization/tokens", func(w http.ResponseWriter, _ *http.Request) {
+		tokenRequests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"testtoken","expires_in":3600,"token_type":"Bearer"}`))
 	})
@@ -30,13 +32,13 @@ func TestDoRequestReplaysBodyAfter401(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := httptest.NewTestServer(t, mux)
 
 	logger := slog.New(slog.DiscardHandler)
 	site := &Site{
-		BaseURL:    srv.URL,
+		BaseURL:    "http://net2.test",
 		httpClient: srv.Client(),
+		transport:  srv.Client().Transport,
 		logger:     logger,
 		clientID:   "testclient",
 		Doors:      map[uint64]*Door{42: {ID: 42}},
@@ -53,6 +55,9 @@ func TestDoRequestReplaysBodyAfter401(t *testing.T) {
 	}
 	if bodies[0] != bodies[1] {
 		t.Fatalf("body was not replayed on retry: first %q, second %q", bodies[0], bodies[1])
+	}
+	if tokenRequests.Load() != 1 {
+		t.Errorf("expected one token request on re-auth, got %d", tokenRequests.Load())
 	}
 }
 
@@ -99,11 +104,10 @@ func newLocalIDFieldSite(t *testing.T, handler func(w http.ResponseWriter, _ *ht
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/users/customfieldnames", handler)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := httptest.NewTestServer(t, mux)
 	logger := slog.New(slog.DiscardHandler)
 	return &Site{
-		BaseURL:          srv.URL,
+		BaseURL:          "http://net2.test",
 		httpClient:       srv.Client(),
 		Name:             "LocalID",
 		logger:           logger,

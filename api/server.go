@@ -5,47 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"github.com/greboid/net2/net2"
-	"golang.org/x/sync/errgroup"
 	"log/slog"
+	"net"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 )
 
 type Server struct {
-	Server   *http.Server
-	shutdown chan struct{}
-	Sites    *net2.SiteManager
-}
-
-func (s *Server) listenAndServe() error {
-	if err := s.Server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		slog.Debug("Server error", "error", err)
-		return err
-	}
-	<-s.shutdown
-	return nil
-}
-
-func (s *Server) waitForShutdown(ctx context.Context) error {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-	select {
-	case <-signals:
-	case <-ctx.Done():
-		// The server failed to start (or otherwise stopped) on its own;
-		// there is nothing left to shut down gracefully.
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	err := s.Server.Shutdown(ctx)
-	slog.Debug("Server shutdown", "error", err)
-	defer close(s.shutdown)
-	return err
+	Server *http.Server
+	Sites  *net2.SiteManager
+	listen func(network, address string) (net.Listener, error)
 }
 
 func (s *Server) Init(port int, handler http.Handler) {
@@ -53,19 +22,35 @@ func (s *Server) Init(port int, handler http.Handler) {
 		Addr:    fmt.Sprintf("0.0.0.0:%d", port),
 		Handler: handler,
 	}
-	s.shutdown = make(chan struct{})
 }
 
-func (s *Server) Run() error {
+func (s *Server) Run(ctx context.Context) error {
 	if s.Server == nil {
 		return fmt.Errorf("server must be initialised")
 	}
-	g, ctx := errgroup.WithContext(context.Background())
-	g.Go(func() error {
-		return s.listenAndServe()
-	})
-	g.Go(func() error {
-		return s.waitForShutdown(ctx)
-	})
-	return g.Wait()
+	listen := s.listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	listener, err := listen("tcp", s.Server.Addr)
+	if err != nil {
+		return err
+	}
+	served := make(chan error, 1)
+	go func() {
+		served <- s.Server.Serve(listener)
+	}()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err = s.Server.Shutdown(shutdownCtx)
+	slog.Debug("Server shutdown", "error", err)
+	if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+		return serveErr
+	}
+	return err
 }

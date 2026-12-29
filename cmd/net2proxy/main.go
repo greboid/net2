@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"github.com/csmith/envflag/v2"
@@ -11,7 +12,9 @@ import (
 	"github.com/samber/lo"
 	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 )
 
 var (
@@ -45,7 +48,9 @@ func run(sites []*net2.Site, apiPort int, logger *slog.Logger) {
 		Sites: siteManager,
 	}
 	ws.Init(apiPort, ws.GetRoutes())
-	if err = ws.Run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err = ws.Run(ctx); err != nil {
 		slog.Error("error running web server", "error", err)
 	}
 	slog.Info("Exiting.")
