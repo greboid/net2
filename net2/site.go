@@ -11,6 +11,7 @@ import (
 	"github.com/samber/lo"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -711,18 +712,48 @@ func (s *Site) getLocalFieldName() (string, error) {
 	return "", fmt.Errorf("local ID field %q not found in Net2 custom fields", s.localIDFieldName)
 }
 
+// UpdateUser refreshes a single cached user, leaving all others untouched.
+// The user is dropped from the cache if Net2 no longer reports them as active.
 func (s *Site) UpdateUser(userID int) error {
-	return s.updateUsersWithData(fmt.Sprintf("SELECT *, %s as LocalID FROM UsersEx WHERE userID=%d AND Active=1", s.LocalIDField, userID))
+	updates, err := s.fetchUsers(fmt.Sprintf("SELECT *, %s as LocalID FROM UsersEx WHERE userID=%d AND Active=1", s.LocalIDField, userID))
+	if err != nil {
+		return err
+	}
+	// Published maps are never mutated, so change a copy.  The copy is taken
+	// under the write lock so concurrent updates cannot overwrite each other.
+	s.stateLock.Lock()
+	defer s.stateLock.Unlock()
+	users := make(map[int]*User, len(s.Users)+1)
+	maps.Copy(users, s.Users)
+	delete(users, userID)
+	if user, ok := updates[userID]; ok {
+		users[userID] = user
+	}
+	s.Users = users
+	return nil
 }
 
 func (s *Site) UpdateUsers() error {
-	return s.updateUsersWithData(fmt.Sprintf("SELECT *, %s as LocalID FROM UsersEx WHERE Active=1", s.LocalIDField))
-}
-
-func (s *Site) updateUsersWithData(query string) error {
-	resp, err := s.doGet(fmt.Sprintf("%s/api/v1/customquery/querydb?query=%s", s.BaseURL, url.QueryEscape(query)))
+	users, err := s.fetchUsers(fmt.Sprintf("SELECT *, %s as LocalID FROM UsersEx WHERE Active=1", s.LocalIDField))
 	if err != nil {
 		return err
+	}
+	// Publish the fresh map wholesale: entries that no longer appear in
+	// the query (e.g. users deactivated or removed on the Net2 side) must
+	// not linger in the cache.  Readers may hold on to the previous map,
+	// which stays valid because published maps are never mutated.
+	s.stateLock.Lock()
+	s.Users = users
+	s.stateLock.Unlock()
+	return nil
+}
+
+// fetchUsers runs a user query against Net2 and returns the resulting users
+// keyed by ID, without touching the cache.
+func (s *Site) fetchUsers(query string) (map[int]*User, error) {
+	resp, err := s.doGet(fmt.Sprintf("%s/api/v1/customquery/querydb?query=%s", s.BaseURL, url.QueryEscape(query)))
+	if err != nil {
+		return nil, err
 	}
 	bodyData, _ := io.ReadAll(resp.Body)
 	defer func() {
@@ -730,12 +761,12 @@ func (s *Site) updateUsersWithData(query string) error {
 	}()
 	if resp.StatusCode != http.StatusOK {
 		s.logger.Error("Unable to pull users", "Status", resp.StatusCode, "URL", resp.Request.URL.String())
-		return errors.New("unable to update user info")
+		return nil, errors.New("unable to update user info")
 	}
 	data := []*userSQLQuery{}
 	err = json.Unmarshal(bodyData, &data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	updates := make(map[int]*User, len(data))
 	for id := range data {
@@ -771,14 +802,7 @@ func (s *Site) updateUsersWithData(query string) error {
 		user.LocalID = data[id].LocalID
 		updates[user.ID] = user
 	}
-	// Publish the fresh map wholesale: entries that no longer appear in
-	// the query (e.g. users deactivated or removed on the Net2 side) must
-	// not linger in the cache.  Readers may hold on to the previous map,
-	// which stays valid because published maps are never mutated.
-	s.stateLock.Lock()
-	s.Users = updates
-	s.stateLock.Unlock()
-	return nil
+	return updates, nil
 }
 
 func (s *Site) getExactAccessLevel(data *userSQLQuery) []string {
