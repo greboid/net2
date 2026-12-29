@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ import (
 
 const (
 	JsonContentType = "application/json"
+
+	// areaIDOffset is added to area IDs so that areas can be listed alongside
+	// access levels.  Net2 itself uses the plain area ID, notably in
+	// individual permissions.
+	areaIDOffset = 10000
 )
 
 //go:embed photoneeded.png
@@ -516,11 +522,15 @@ func (s *Site) ChangeUserDepartment(userID, departmentID int) error {
 }
 
 func (s *Site) UpdateUserAccessLevels(userID int, accesslevels []int) error {
-	info := Permission{
+	return s.putPermissionSet(userID, Permission{
 		AccessLevels:          accesslevels,
 		IndividualPermissions: []AccessLevel{},
-	}
-	jsonBytes, err := json.Marshal(info)
+	})
+}
+
+// putPermissionSet replaces the user's whole permission set in Net2.
+func (s *Site) putPermissionSet(userID int, permissions any) error {
+	jsonBytes, err := json.Marshal(permissions)
 	if err != nil {
 		return err
 	}
@@ -551,49 +561,117 @@ func (s *Site) SetUserAccessLevel(userID int, accesslevel int) error {
 	return s.UpdateUserAccessLevels(userID, newLevels)
 }
 
-func (s *Site) getAccessLevelIDByName(levelName string) int {
-	s.stateLock.RLock()
-	defer s.stateLock.RUnlock()
-	for id := range s.AccessLevels {
-		if s.AccessLevels[id].Name == levelName {
-			return s.AccessLevels[id].ID
-		}
-	}
-	return -1
+// permissionSet is a user's permission set as held by Net2.  Everything other
+// than the access level IDs is kept as raw JSON, so that it survives being
+// written back.
+type permissionSet struct {
+	raw          map[string]json.RawMessage
+	accessLevels []int
 }
 
+func (p *permissionSet) MarshalJSON() ([]byte, error) {
+	levels, err := json.Marshal(p.accessLevels)
+	if err != nil {
+		return nil, err
+	}
+	out := maps.Clone(p.raw)
+	out["accessLevels"] = levels
+	return json.Marshal(out)
+}
+
+// removeIndividual removes any individual permissions for the given area.
+func (p *permissionSet) removeIndividual(areaID int) error {
+	raw, ok := p.raw["individualPermissions"]
+	if !ok {
+		return nil
+	}
+	var permissions []json.RawMessage
+	if err := json.Unmarshal(raw, &permissions); err != nil {
+		return fmt.Errorf("unable to unmarshal individual permissions: %w", err)
+	}
+	kept := make([]json.RawMessage, 0, len(permissions))
+	for _, permission := range permissions {
+		var area struct {
+			ID int `json:"id"`
+		}
+		if err := json.Unmarshal(permission, &area); err != nil {
+			return fmt.Errorf("unable to unmarshal individual permission: %w", err)
+		}
+		if area.ID != areaID {
+			kept = append(kept, permission)
+		}
+	}
+	updated, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	p.raw["individualPermissions"] = updated
+	return nil
+}
+
+func (s *Site) getPermissionSet(userID int) (*permissionSet, error) {
+	resp, err := s.doGet(fmt.Sprintf("%s/api/v1/users/%d/doorpermissionset", s.BaseURL, userID))
+	if err != nil {
+		return nil, err
+	}
+	defer drainBody(resp)
+	if resp.StatusCode != http.StatusOK {
+		s.logger.Error("Unable to get permissions", "Status", resp.StatusCode, "User", userID)
+		return nil, errors.New("unable to get user permissions")
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	permissions := &permissionSet{}
+	if err := json.Unmarshal(body, &permissions.raw); err != nil {
+		return nil, fmt.Errorf("unable to unmarshal user permissions: %w", err)
+	}
+	if err := json.Unmarshal(permissions.raw["accessLevels"], &permissions.accessLevels); err != nil {
+		return nil, fmt.Errorf("unable to unmarshal user access levels: %w", err)
+	}
+	if permissions.accessLevels == nil {
+		return nil, errors.New("user permissions have no access levels")
+	}
+	return permissions, nil
+}
+
+// RemoveUserAccessLevel removes one access level, leaving the rest of the
+// user's permissions as they currently are in Net2.
 func (s *Site) RemoveUserAccessLevel(userID int, accesslevel int) error {
-	s.stateLock.RLock()
-	user, ok := s.Users[userID]
-	s.stateLock.RUnlock()
-	if !ok {
+	if s.GetUser(userID) == nil {
 		return errors.New("invalid user")
 	}
-	existingLevelNames := user.AccessLevels
-	newLevels := make([]int, 0)
-	for index := range existingLevelNames {
-		key := s.getAccessLevelIDByName(existingLevelNames[index])
-		if key != accesslevel {
-			newLevels = append(newLevels, key)
+	permissions, err := s.getPermissionSet(userID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(permissions.accessLevels, accesslevel) {
+		permissions.accessLevels = lo.Without(permissions.accessLevels, accesslevel)
+	} else if accesslevel >= areaIDOffset {
+		// Areas are listed alongside access levels, and are held by users
+		// as individual permissions.
+		if err := permissions.removeIndividual(accesslevel - areaIDOffset); err != nil {
+			return err
 		}
 	}
-	return s.UpdateUserAccessLevels(userID, newLevels)
+	return s.putPermissionSet(userID, permissions)
 }
 
+// AddUserAccessLevel adds one access level, leaving the rest of the user's
+// permissions as they currently are in Net2.
 func (s *Site) AddUserAccessLevel(userID int, accesslevel int) error {
-	s.stateLock.RLock()
-	user, ok := s.Users[userID]
-	s.stateLock.RUnlock()
-	if !ok {
+	if s.GetUser(userID) == nil {
 		return errors.New("invalid user")
 	}
-	existingLevelNames := user.AccessLevels
-	newLevels := make([]int, 0)
-	for index := range existingLevelNames {
-		newLevels = append(newLevels, s.getAccessLevelIDByName(existingLevelNames[index]))
+	permissions, err := s.getPermissionSet(userID)
+	if err != nil {
+		return err
 	}
-	newLevels = append(newLevels, accesslevel)
-	return s.UpdateUserAccessLevels(userID, newLevels)
+	if !slices.Contains(permissions.accessLevels, accesslevel) {
+		permissions.accessLevels = append(permissions.accessLevels, accesslevel)
+	}
+	return s.putPermissionSet(userID, permissions)
 }
 
 func (s *Site) SequenceDoor(items ...DoorSequenceItem) {
@@ -835,8 +913,8 @@ func (s *Site) getExactAccessLevel(data *userSQLQuery) []string {
 		}
 	}
 	for index := range permissions.IndividualPermissions {
-		if s.AccessLevels[permissions.IndividualPermissions[index].ID] != nil {
-			accessLevels = append(accessLevels, s.AccessLevels[permissions.IndividualPermissions[index].ID].Name)
+		if area := s.AccessLevels[areaIDOffset+permissions.IndividualPermissions[index].ID]; area != nil {
+			accessLevels = append(accessLevels, area.Name)
 		} else {
 			slog.Debug("Discarding invalid access level", "Site", s.Name, "Idv Perm ID", permissions.IndividualPermissions[index].ID, "User", data.Firstname+" "+data.Surname)
 		}
@@ -901,7 +979,7 @@ func (s *Site) updateAreas() (map[int]*AccessLevel, error) {
 		return nil, err
 	}
 	moo := lo.SliceToMap[*Area, int, *AccessLevel](accesslevels, func(item *Area) (int, *AccessLevel) {
-		return 10000 + item.ID, &AccessLevel{ID: 10000 + item.ID, Name: "Idv: " + item.Name}
+		return areaIDOffset + item.ID, &AccessLevel{ID: areaIDOffset + item.ID, Name: "Idv: " + item.Name}
 	})
 	return moo, nil
 }
