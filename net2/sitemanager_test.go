@@ -97,6 +97,14 @@ func TestSiteManagerLifecycle(t *testing.T) {
 	if manager.GetSite(3) != nil {
 		t.Error("expected unknown site id to return nil")
 	}
+	for _, id := range []int{1, 2} {
+		if manager.GetSite(id).GetDoor(1) == nil {
+			t.Errorf("site %d: expected doors to be loaded by start", id)
+		}
+		if got := len(manager.GetSite(id).GetUsers()); got != 2 {
+			t.Errorf("site %d: expected 2 users loaded by start, got %d", id, got)
+		}
+	}
 	if manager.Count() != 2 {
 		t.Errorf("expected 2 sites, got %d", manager.Count())
 	}

@@ -40,6 +40,7 @@ func (s *Site) Start() error {
 		return fmt.Errorf("unable to resolve local ID field %q: %w", s.localIDFieldName, err)
 	}
 	s.LocalIDField = localIDField
+	s.UpdateAll()
 	if s.cron == nil {
 		cron, err := gocron.NewScheduler(gocron.WithLocation(time.Now().Location()))
 		if err != nil {

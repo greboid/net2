@@ -156,7 +156,6 @@ func newTestRoutes(t *testing.T) http.Handler {
 	t.Cleanup(manager.Stop)
 
 	site := manager.GetSite(1)
-	site.UpdateAll()
 	site.UnknownTokens = []net2.Event{{Token: 12345, Location: "Front Door"}}
 
 	server := &Server{Sites: manager}
